@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tilt theremin</title>
+<meta name="claude:search" content="A phone instrument where tilting or dragging changes the pitch. Works like a simple theremin, with smooth sliding or scale notes and a large touch pad.">
+<style>
+:root{--bg:#e9eefc;--ink:#18214d;--pad:#2f3fa8;--on:#fff;--hot:#ffc83d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10163a;--ink:#e9eefc;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10163a;--ink:#e9eefc;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;display:flex;flex-direction:column;gap:12px;padding:16px;box-sizing:border-box}
+#pad{flex:1;min-height:220px;border-radius:24px;background:var(--pad);color:var(--on);position:relative;overflow:hidden;display:grid;place-content:center;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none}
+#line{position:absolute;left:0;right:0;height:6px;background:var(--hot);bottom:50%}
+#note{font-size:22vmin;font-weight:800}
+button{font:inherit;padding:14px;border-radius:12px;border:2px solid var(--ink);background:none;color:var(--ink)}
+p{margin:0}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px}
+select{font:inherit;padding:8px;border-radius:8px;flex:1;max-width:65%}
+</style></head><body>
+<div id="pad"><div id="line"></div><div id="note">A3</div><div>Hold here to play</div></div>
+<p id="status" role="status">Drag up for pitch and right for vibrato, or turn on tilt.</p>
+<label>Sound <select id="wave"><option value="triangle">Soft</option><option value="sine">Pure</option><option value="square">Retro</option><option value="sawtooth">Buzzy</option></select></label>
+<label>Scale <select id="scale"><option value="0,3,5,7,10">A minor pentatonic</option><option value="0,2,4,7,9">A major pentatonic</option><option value="0,2,4,5,7,9,11">A major</option><option value="0,2,3,5,7,8,10">A minor</option><option value="0,3,5,6,7,10">A blues</option></select></label>
+<button id="tilt">Turn on tilt</button>
+<button id="mode">Switch to scale notes</button>
+<script>
+const $=id=>document.getElementById(id),pad=$('pad');
+const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+let ctx,osc,gain,depth,wobble=0,level=.5,snap=false,tiltOn=false,seen=false,held=false;
+function audio(){
+  if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();
+    osc=ctx.createOscillator();gain=ctx.createGain();osc.type=$('wave').value;
+    const lfo=ctx.createOscillator();depth=ctx.createGain();lfo.frequency.value=6;depth.gain.value=wobble*60;lfo.connect(depth).connect(osc.detune);lfo.start();gain.gain.value=0;
+    osc.connect(gain).connect(ctx.destination);osc.start();update();}
+  ctx.resume();
+}
+function update(){
+  let midi=57+level*24;
+  if(snap){const steps=$('scale').value.split(',').map(Number),scale=[...steps,...steps.map(s=>s+12),24].map(s=>s+57);midi=scale.reduce((a,b)=>Math.abs(b-midi)<Math.abs(a-midi)?b:a);}
+  const r=Math.round(midi);
+  $('note').textContent=names[r%12]+(Math.floor(r/12)-1);
+  $('line').style.bottom=level*98+'%';
+  if(osc)osc.frequency.setTargetAtTime(440*2**((midi-69)/12),ctx.currentTime,.03);
+}
+const set=v=>{level=Math.min(1,Math.max(0,v));update()};
+const vib=v=>{wobble=Math.min(1,Math.max(0,v));if(depth)depth.gain.setTargetAtTime(wobble*60,ctx.currentTime,.05)};
+const drag=e=>{if(tiltOn&&seen)return;const b=pad.getBoundingClientRect();set((b.bottom-e.clientY)/b.height);vib((e.clientX-b.left)/b.width*1.25-.25)};
+const stop=()=>{held=false;if(gain)gain.gain.setTargetAtTime(0,ctx.currentTime,.05)};
+pad.onpointerdown=e=>{audio();held=true;pad.setPointerCapture(e.pointerId);drag(e);gain.gain.setTargetAtTime(.3,ctx.currentTime,.02)};
+pad.onpointermove=e=>{if(held)drag(e)};
+pad.onpointerup=pad.onpointercancel=stop;
+function onTilt(e){if(e.beta==null)return;if(!seen){seen=true;$('status').textContent='Tilt is on. Hold the pad, tip for pitch, roll sideways for vibrato.'}set(e.beta/90);vib((Math.abs(e.gamma||0)-10)/35)}
+$('tilt').onclick=async()=>{
+  audio();
+  const fail='Tilt is blocked or unavailable here. Dragging still works.';
+  try{
+    const D=window.DeviceOrientationEvent;
+    if(!D||(D.requestPermission&&await D.requestPermission()!=='granted'))throw 0;
+    tiltOn=true;addEventListener('deviceorientation',onTilt);
+    setTimeout(()=>{if(!seen)$('status').textContent=fail},1500);
+  }catch(err){$('status').textContent=fail}
+};
+$('wave').onchange=()=>{if(osc)osc.type=$('wave').value};
+$('scale').onchange=()=>{if(!snap)$('mode').click();else update()};
+$('mode').onclick=()=>{snap=!snap;$('mode').textContent=snap?'Switch to smooth sliding':'Switch to scale notes';update()};
+update();
+</script></body></html>
